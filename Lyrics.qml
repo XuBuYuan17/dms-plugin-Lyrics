@@ -26,6 +26,7 @@ PluginComponent {
     property bool customApiEnabled: pluginData.customApiEnabled ?? false
     property string customApiUrl: pluginData.customApiUrl ?? ""
     property string customApiMethod: pluginData.customApiMethod ?? "GET"
+    readonly property string neteaseApiBaseUrl: "https://music.xubuyuan.top"
 
     // ============================================
     // MPRIS 播放器
@@ -154,6 +155,8 @@ PluginComponent {
     property string _lastSyncedTrack: ""
     property string _lastSyncedArtist: ""
     property var _cancelActiveFetch: null
+    property bool _neteaseAttempted: false
+    property bool _lrclibAttempted: false
 
     // 各源状态
     property int lrclibStatus: status.none
@@ -233,6 +236,8 @@ PluginComponent {
         cacheStatus = status.none;
         lyricStatus = lyricState.loading;
         lyricSource = lyricSrc.none;
+        _neteaseAttempted = false;
+        _lrclibAttempted = false;
     }
 
     /**
@@ -492,9 +497,13 @@ PluginComponent {
     function _startFetchFromSources(title, artist) {
         if (neteaseEnabled) {
             _fetchFromNetease(title, artist);
-        } else {
-            lrclibStatus = status.skippedConfig;
+        } else if (lrclibEnabled) {
+            neteaseStatus = status.skippedConfig;
             _fetchFromLrclib(title, artist);
+        } else {
+            neteaseStatus = status.skippedConfig;
+            lrclibStatus = status.skippedConfig;
+            _setFinalNotFound(status.skippedConfig);
         }
     }
 
@@ -553,6 +562,16 @@ PluginComponent {
 
                 if (currentXhr.status === 0) {
                     _retry("network error (status 0)");
+                    return;
+                }
+
+                if (currentXhr.status < 200 || currentXhr.status >= 300) {
+                    var httpError = "HTTP " + currentXhr.status;
+                    if (currentXhr.status === 408 || currentXhr.status === 429 || currentXhr.status >= 500) {
+                        _retry(httpError);
+                    } else {
+                        onError(httpError);
+                    }
                     return;
                 }
 
@@ -621,7 +640,12 @@ PluginComponent {
     function _fetchFromLrclib(expectedTitle, expectedArtist) {
         if (!_checkSourceEnabled("lrclib", lrclibEnabled, neteaseEnabled)) return;
         if (_checkAlreadySynced("lrclib")) return;
+        if (_lrclibAttempted) {
+            _continueAfterSourceFailure(status.notFound, expectedTitle, expectedArtist);
+            return;
+        }
 
+        _lrclibAttempted = true;
         lrclibStatus = status.searching;
         console.info("[Lyrics] lrclib: 正在搜索 \"" + expectedTitle + "\"");
 
@@ -689,11 +713,7 @@ PluginComponent {
         lrclibStatus = statusVal;
         console.info("[Lyrics] lrclib: " + reason + " - \"" + title + "\"");
 
-        if (neteaseEnabled) {
-            _fetchFromNetease(title, artist);
-        } else {
-            _setFinalNotFound(statusVal);
-        }
+        _continueAfterSourceFailure(statusVal, title, artist);
     }
 
     // ============================================
@@ -702,11 +722,16 @@ PluginComponent {
 
     function _fetchFromNetease(expectedTitle, expectedArtist) {
         if (!_checkSourceEnabled("netease", neteaseEnabled, false)) {
-            _setFinalNotFound(status.notFound);
+            _continueAfterSourceFailure(status.notFound, expectedTitle, expectedArtist);
             return;
         }
         if (_checkAlreadySynced("netease")) return;
+        if (_neteaseAttempted) {
+            _continueAfterSourceFailure(status.notFound, expectedTitle, expectedArtist);
+            return;
+        }
 
+        _neteaseAttempted = true;
         neteaseStatus = status.searching;
         console.info("[Lyrics] 网易云: 搜索 \"" + expectedTitle + "\"");
 
@@ -735,7 +760,7 @@ PluginComponent {
 
         var rawData = (responseText || "").trim();
         if (rawData.length === 0) {
-            _handleNeteaseError("空搜索响应", expectedTitle);
+            _handleNeteaseError("空搜索响应", expectedTitle, expectedArtist);
             return;
         }
 
@@ -758,14 +783,14 @@ PluginComponent {
             _fetchNeteaseLyrics(songId, expectedTitle, expectedArtist, songName, artistName);
 
         } catch (e) {
-            _handleNeteaseError("解析失败: " + e, expectedTitle);
+            _handleNeteaseError("解析失败: " + e, expectedTitle, expectedArtist);
         }
     }
 
     function _fetchNeteaseLyrics(songId, expectedTitle, expectedArtist, matchedName, matchedArtist) {
         if (!_isCurrentTrack(expectedTitle, expectedArtist)) return;
 
-        var lyricUrl = "https://api.paugram.com/netease/?id=" + encodeURIComponent(songId);
+        var lyricUrl = neteaseApiBaseUrl + "/lyric?id=" + encodeURIComponent(songId);
 
         root._cancelActiveFetch = _xhrGet(lyricUrl, 15000,
             function (responseText, httpStatus) {
@@ -789,12 +814,18 @@ PluginComponent {
         try {
             var result = JSON.parse(rawData);
 
-            if (!result.title) {
-                _handleNeteaseError("无歌曲数据", expectedTitle, expectedArtist);
+            if (result.code !== undefined && result.code !== 200) {
+                _handleNeteaseError("歌词接口返回状态 " + result.code, expectedTitle, expectedArtist);
                 return;
             }
 
-            var lyricText = result.lyric || "";
+            if (result.nolyric || result.uncollected) {
+                _handleNeteaseError("该歌曲无歌词", expectedTitle, expectedArtist);
+                return;
+            }
+
+            // /lyric 返回网易云标准结构；保留扁平 lyric 兼容性，便于服务端平滑升级。
+            var lyricText = result.lrc?.lyric || result.lyric || "";
             if (lyricText.trim() === "") {
                 _handleNeteaseError("该歌曲无歌词", expectedTitle, expectedArtist);
                 return;
@@ -819,12 +850,21 @@ PluginComponent {
         console.warn("[Lyrics] 网易云: " + reason + " - \"" + title + "\"");
 
         // 网易云失败时，回退到 lrclib
-        if (lrclibEnabled) {
-            console.info("[Lyrics] 网易云失败，尝试 lrclib...");
-            _fetchFromLrclib(title, artist);
-        } else {
-            _setFinalNotFound(status.error);
+        _continueAfterSourceFailure(status.error, title, artist);
+    }
+
+    function _continueAfterSourceFailure(statusVal, title, artist) {
+        if (!_isCurrentTrack(title, artist)) return;
+
+        if (neteaseEnabled && !_neteaseAttempted) {
+            _fetchFromNetease(title, artist);
+            return;
         }
+        if (lrclibEnabled && !_lrclibAttempted) {
+            _fetchFromLrclib(title, artist);
+            return;
+        }
+        _setFinalNotFound(statusVal);
     }
 
     // ============================================
@@ -859,9 +899,11 @@ PluginComponent {
     }
 
     function _handleCustomApiResponse(responseText, expectedTitle, expectedArtist) {
+        if (!_isCurrentTrack(expectedTitle, expectedArtist)) return;
+
         var rawData = (responseText || "").trim();
         if (rawData.length === 0) {
-            _handleNeteaseError("空歌词响应", expectedTitle, expectedArtist);
+            _fallbackToBuiltin("空歌词响应", expectedTitle, expectedArtist);
             return;
         }
 
@@ -887,11 +929,13 @@ PluginComponent {
             _applyLyricsLines(lines, lyricSrc.custom, expectedTitle, expectedArtist);
 
         } catch (e) {
-            _handleNeteaseError("解析失败: " + e, expectedTitle, expectedArtist);
+            _fallbackToBuiltin("解析失败: " + e, expectedTitle, expectedArtist);
         }
     }
 
     function _fallbackToBuiltin(reason, title, artist) {
+        if (!_isCurrentTrack(title, artist)) return;
+
         console.warn("[Lyrics] 自定义API: " + reason + "，回退到内置源");
         _fetchFromCacheOrBuiltin(title, artist);
     }
@@ -899,6 +943,8 @@ PluginComponent {
     function _fetchFromCacheOrBuiltin(title, artist) {
         if (cachingEnabled) {
             readFromCache(title, artist, function (cached) {
+                if (!root._isCurrentTrack(title, artist)) return;
+
                 if (cached?.lines?.length > 0) {
                     _applyCachedLyrics(cached, title, artist);
                     return;
@@ -1020,6 +1066,8 @@ PluginComponent {
     }
 
     function _applyLyricsLines(lines, source, title, artist) {
+        if (!_isCurrentTrack(title, artist)) return;
+
         root.lyricsLines = lines;
         root.lyricStatus = lyricState.synced;
         root.lyricSource = source;
@@ -1118,6 +1166,11 @@ PluginComponent {
         onTriggered: {
             var pos = activePlayer.position || 0;
             var newIndex = -1;
+            var hasTimedLyrics = lyricsLines.some(function(line) { return line.time > 0; });
+            if (!hasTimedLyrics) {
+                if (currentLineIndex !== 0) currentLineIndex = 0;
+                return;
+            }
             for (var i = lyricsLines.length - 1; i >= 0; i--) {
                 if (pos >= lyricsLines[i].time) {
                     newIndex = i;
