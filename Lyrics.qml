@@ -746,8 +746,7 @@ PluginComponent {
 
         var customHeaders = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.0",
-            "Accept": "application/json, text/plain, */*",
-            "Referer": "http://music.163.com/"
+            "Accept": "application/json, text/plain, */*"
         };
 
         root._cancelActiveFetch = _xhrRequest(searchUrl, "GET", 15000,
