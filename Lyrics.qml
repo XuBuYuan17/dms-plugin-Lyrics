@@ -741,8 +741,8 @@ PluginComponent {
         neteaseStatus = status.searching;
         console.info("[Lyrics] 网易云: 搜索 \"" + expectedTitle + "\"");
 
-        var searchUrl = "http://music.163.com/api/search/get/web?csrf_token=&hlpretag=&hlposttag=&s="
-                      + encodeURIComponent(expectedTitle) + "&type=1&offset=0&total=true&limit=2";
+        var searchUrl = neteaseApiBaseUrl + "/search?keywords="
+                      + encodeURIComponent(expectedTitle) + "&limit=2";
 
         var customHeaders = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.0",
