@@ -638,7 +638,10 @@ PluginComponent {
     // ============================================
 
     function _fetchFromLrclib(expectedTitle, expectedArtist) {
-        if (!_checkSourceEnabled("lrclib", lrclibEnabled, neteaseEnabled)) return;
+        if (!_checkSourceEnabled("lrclib", lrclibEnabled, neteaseEnabled)) {
+            _continueAfterSourceFailure(status.notFound, expectedTitle, expectedArtist);
+            return;
+        }
         if (_checkAlreadySynced("lrclib")) return;
         if (_lrclibAttempted) {
             _continueAfterSourceFailure(status.notFound, expectedTitle, expectedArtist);
