@@ -26,7 +26,10 @@ PluginComponent {
     property bool customApiEnabled: pluginData.customApiEnabled ?? false
     property string customApiUrl: pluginData.customApiUrl ?? ""
     property string customApiMethod: pluginData.customApiMethod ?? "GET"
-    readonly property string neteaseApiBaseUrl: "https://music.xubuyuan.top"
+    property string neteaseApiBaseUrl: {
+        var v = (pluginData.neteaseApiBaseUrl || "").trim().replace(/\/+$/, "");
+        return v || "https://music.xubuyuan.top";
+    }
 
     // ============================================
     // MPRIS 播放器

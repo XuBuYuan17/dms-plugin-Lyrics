@@ -180,6 +180,14 @@ PluginSettings {
                 defaultValue: true
             }
 
+            StringSetting {
+                settingKey: "neteaseApiBaseUrl"
+                label: I18n.tr("网易云 API 地址")
+                description: I18n.tr("歌词接口的基础地址，留空使用默认服务")
+                placeholder: "https://music.xubuyuan.top"
+                defaultValue: ""
+            }
+
             ToggleSetting {
                 settingKey: "lrclibEnabled"
                 label: I18n.tr("lrclib.net")
