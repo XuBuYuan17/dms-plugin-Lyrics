@@ -3,7 +3,7 @@
   "name": "Lyrics",
   "description": "从多个来源显示同步音乐歌词，支持火狐浏览器视频/MV识别",
   "version": "1.6.0",
-  "author": "xubuyuan18",
+  "author": "XuBuYuan17",
   "icon": "lyrics",
   "type": "widget",
   "component": "./Lyrics.qml",

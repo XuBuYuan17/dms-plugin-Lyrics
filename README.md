@@ -30,7 +30,7 @@
 
 ```bash
 cd ~/.config/DankMaterialShell/plugins
-git clone https://github.com/xubuyuan18/dms-plugin-Lyrics.git Lyrics
+git clone https://github.com/XuBuYuan17/dms-plugin-Lyrics.git Lyrics
 dms ipc call plugins reload Lyrics
 ```
 
